@@ -20,7 +20,7 @@ class Room:
     created_at: str
 
 
-_SCHEMA_VERSION = "1"
+_SCHEMA_VERSION = "2"
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS rooms (
@@ -41,6 +41,36 @@ CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS proposals (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id     INTEGER NOT NULL,
+    author_id    INTEGER NOT NULL,
+    title        TEXT    NOT NULL,
+    body         TEXT    NOT NULL,
+    kind         TEXT    NOT NULL DEFAULT 'code',
+    status       TEXT    NOT NULL DEFAULT 'open',
+    created_at   TEXT    NOT NULL,
+    deadline_at  TEXT    NOT NULL,
+    finalized_at TEXT,
+    message_id   INTEGER,
+    channel_id   INTEGER,
+    yes_count    INTEGER NOT NULL DEFAULT 0,
+    no_count     INTEGER NOT NULL DEFAULT 0,
+    result       TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_proposals_guild_status ON proposals (guild_id, status);
+
+CREATE TABLE IF NOT EXISTS votes (
+    proposal_id  INTEGER NOT NULL,
+    voter_id    INTEGER NOT NULL,
+    choice      TEXT    NOT NULL,
+    voted_at    TEXT    NOT NULL,
+    PRIMARY KEY (proposal_id, voter_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_votes_proposal ON votes (proposal_id);
 """
 
 
@@ -88,6 +118,12 @@ class Database:
         row = await cursor.fetchone()
         await cursor.close()
         return row
+
+    async def fetch_all(self, sql: str, params: tuple = ()) -> list[aiosqlite.Row]:
+        cursor = await self.conn.execute(sql, params)
+        rows = await cursor.fetchall()
+        await cursor.close()
+        return rows
 
     async def set_meta(self, key: str, value: Any) -> None:
         await self.execute(

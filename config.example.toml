@@ -10,3 +10,26 @@ guild_id = 0
 category_id = 0
 category_name = "Rooms"
 default_user_limit = 5
+
+[proposals]
+threshold = 0.667
+deadline_hours = 72
+channel_id = 0
+eligible_min = 1
+
+[ai]
+enabled = false
+api_key = ""
+base_url = "https://llm.chutes.ai/v1"
+
+[ai.routing]
+heavy_code = "zai-org/GLM-5.3"
+heavy_review = "zai-org/GLM-5.2-Fast"
+light_classify = "deepseek-ai/DeepSeek-V4.1-Flash-1017"
+light_action = "Qwen/Qwen3.8-27B-TEE"
+
+poll_interval = 60
+worktree_root = "../sikkobot-worktrees"
+repo_remote = "origin"
+unstable_branch = "unstable"
+allow_actions = ["ban", "kick", "timeout", "announce", "create_voice_channel"]
