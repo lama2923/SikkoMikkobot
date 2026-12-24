@@ -1,0 +1,38 @@
+[errors]
+no_room = "No active room. Establish one with /room create."
+exists = "A room already exists in this guild. Membership grants a single room."
+target_exists = "{member} already owns a room."
+empty_name = "Room name cannot be empty."
+forbidden = "Insufficient permissions to perform this operation. Required: Manage Channels."
+self_ban = "The room owner cannot be barred from their own room."
+self_transfer = "Ownership transfer requires a recipient other than the current owner."
+bots_excluded = "Room ownership cannot be transferred to automated accounts."
+
+[room]
+created = "Voice room established: {channel}"
+destroyed = "Room {name} has been removed."
+renamed = "Room renamed to {name}."
+capped = "Occupancy limit set to {limit}."
+locked = "Room locked. Members without an explicit grant cannot connect."
+unlocked = "Room unlocked. All members may connect."
+permitted = "{member} received entry permission."
+evicted = "{member} was disconnected and denied further entry."
+revoked_access = "Entry grants for {member} were withdrawn."
+transferred = "Ownership of {channel} transferred to {member}."
+
+[locale]
+set = "Guild interface language set to {locale}."
+current = "Guild interface language: {locale}."
+unknown = "Unsupported locale {locale}. Available: {available}."
+
+[fields]
+channel = "Channel"
+connected = "Connected"
+capacity = "Capacity"
+lock = "Lock"
+created = "Created"
+
+[state]
+locked = "locked"
+open = "open"
+unlimited = "unlimited"
