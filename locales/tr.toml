@@ -1,0 +1,38 @@
+[errors]
+no_room = "Aktif oda bulunamadı. /room create ile bir oda kurun."
+exists = "Bu sunucuda zaten bir odanız var. Üye başına tek oda tanımlanır."
+target_exists = "{member} zaten bir odaya sahip."
+empty_name = "Oda adı boş olamaz."
+forbidden = "Bu işlem için yeterli yetki yok. Gerekli: Kanalları Yönet."
+self_ban = "Oda sahibi kendi odasından men edilemez."
+self_transfer = "Sahiplik devri, mevcut sahibin dışındaki bir üyeye yapılır."
+bots_excluded = "Oda sahipliği bot hesaplarına devredilemez."
+
+[room]
+created = "Ses odası kuruldu: {channel}"
+destroyed = "{name} odası kaldırıldı."
+renamed = "Oda adı {name} olarak değiştirildi."
+capped = "Kapasite sınırı {limit} olarak belirlendi."
+locked = "Oda kilitlendi. Açık izni olmayan üyeler bağlanamaz."
+unlocked = "Oda kilidi açıldı. Tüm üyeler bağlanabilir."
+permitted = "{member} üyesine giriş izni verildi."
+evicted = "{member} odadan çıkarıldı ve girişi engellendi."
+revoked_access = "{member} için giriş izinleri kaldırıldı."
+transferred = "{channel} odasının sahipliği {member} üyesine devredildi."
+
+[locale]
+set = "Sunucu arayüz dili {locale} olarak ayarlandı."
+current = "Sunucu arayüz dili: {locale}."
+unknown = "{locale} desteklenmiyor. Kullanılabilir: {available}."
+
+[fields]
+channel = "Kanal"
+connected = "Bağlı"
+capacity = "Kapasite"
+lock = "Kilit"
+created = "Kuruluş"
+
+[state]
+locked = "kilitli"
+open = "açık"
+unlimited = "sınırsız"
