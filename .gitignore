@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.py[cod]
+
+.env
+client_secret.json
+
+/data/
+legacy/data/LOG/
+*.zip
+/config.toml

@@ -1,0 +1,12 @@
+[bot]
+log_level = "INFO"
+locale = "en"
+locales_dir = "locales"
+
+database_path = "data/rooms.sqlite3"
+
+[rooms]
+guild_id = 0
+category_id = 0
+category_name = "Rooms"
+default_user_limit = 5
