@@ -2,14 +2,17 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sys
 from pathlib import Path
 
 import discord
 from discord.ext import commands
 from dotenv import load_dotenv
 
+from ai.daemon import AiDaemon
 from config import AppConfig, load_config
 from i18n import I18n
+from proposals.storage import ProposalStore
 from storage import Database
 
 ROOT = Path(__file__).resolve().parent
@@ -21,14 +24,18 @@ class SikkoBot(commands.Bot):
     def __init__(self, config: AppConfig):
         intents = discord.Intents.none()
         intents.guilds = True
+        intents.members = True
+        intents.voice_states = True
         super().__init__(
             command_prefix=commands.when_mentioned,
             intents=intents,
-            activity=discord.Activity(type=discord.ActivityType.listening, name="/room"),
+            activity=discord.Activity(type=discord.ActivityType.listening, name="/propose"),
         )
         self.config = config
         self.database = Database(config.database_path)
         self.i18n = I18n(config.locales_dir, config.locale)
+        self.proposal_store = ProposalStore(self.database)
+        self.ai_daemon: AiDaemon | None = None
 
     async def setup_hook(self):
         await self.database.open()
@@ -36,6 +43,20 @@ class SikkoBot(commands.Bot):
         log.info("database online (schema=%s, %s)", version, self.config.database_path)
 
         await self.load_extension("rooms.cog")
+        await self.load_extension("proposals.cog")
+
+        announce_channel = self.config.proposals.channel_id or self.config.rooms.category_id
+        venv_python = str(ROOT / ".venv" / "bin" / "python")
+        if sys.platform == "win32":
+            venv_python = str(ROOT / ".venv" / "Scripts" / "python.exe")
+        self.ai_daemon = AiDaemon(
+            bot=self,
+            config=self.config.ai,
+            store=self.proposal_store,
+            announce_channel_id=announce_channel,
+            venv_python=venv_python,
+        )
+        self.ai_daemon.start()
 
         guild = discord.Object(id=self.config.rooms.guild_id)
         self.tree.copy_global_to(guild=guild)
@@ -43,6 +64,8 @@ class SikkoBot(commands.Bot):
         log.info("%d slash commands synced to guild %s", len(synced), guild.id)
 
     async def close(self):
+        if self.ai_daemon is not None:
+            await self.ai_daemon.stop()
         await self.database.close()
         await super().close()
 

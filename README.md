@@ -74,3 +74,22 @@ adding commands (see `rooms/cog.py`).
 ```bash
 .venv/bin/python tests/smoke_test.py
 ```
+
+## Experimental: assembly-driven maintainer daemon
+
+The `unstable` branch hosts an opt-in system where the guild amends the bot
+itself through votes. The flow:
+
+1. `/propose open` opens a proposal (modal: title, body, kind `code` or `action`).
+2. A public embed with persistent Aye/Nay buttons is posted. Any member votes.
+3. When the aye count reaches the configured threshold (default 2/3 of
+   non-bot members) the proposal is marked `passed`.
+4. A background daemon polls for `passed` proposals. For `action` proposals it
+   executes an allowlisted Discord call (ban, kick, timeout, announce). For
+   `code` proposals it prepares an isolated git worktree, generates the diff
+   via a Chutes-hosted model, runs the smoke tests inside the worktree, opens
+   a **draft** pull request against `unstable`, and announces the PR link.
+5. The human maintainer reviews the draft PR and merges on approval.
+
+Activation requires `CHUTES_API_KEY` in `.env` and `[ai] enabled = true` in
+`config.toml`. Without those the voting layer runs but the daemon sleeps.

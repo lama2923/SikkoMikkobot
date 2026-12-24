@@ -10,6 +10,7 @@ sys.path.insert(0, str(ROOT))
 
 from storage import Database, DuplicateEntry
 from i18n import I18n
+from proposals.storage import ProposalStore, VOTE_YES, VOTE_NO, PROPOSAL_OPEN, PROPOSAL_PASSED, PROPOSAL_FAILED
 
 
 async def main() -> int:
@@ -25,14 +26,14 @@ async def main() -> int:
         db = Database(Path(tmp) / "rooms.sqlite3")
         await db.open()
 
-        check("schema_version yazildi", await db.get_meta("schema_version") == "1")
+        check("schema_version yazildi", await db.get_meta("schema_version") == "2")
         check("meta default yok", await db.get_meta("hayalci") is None)
         await db.set_meta("hayalci", "evet")
         check("meta kv upsert", await db.get_meta("hayalci") == "evet")
 
         await db.set_meta("locale:42", "tr")
         entries = await db.meta_entries()
-        check("meta_entries lists kv", ("locale:42", "tr") in entries and ("schema_version", "1") in entries)
+        check("meta_entries lists kv", ("locale:42", "tr") in entries and ("schema_version", "2") in entries)
 
         room = await db.create_room(1, 100, 10, "merhaba", 5)
         check("oda olustu", room.owner_id == 10 and room.name == "merhaba")
@@ -70,6 +71,31 @@ async def main() -> int:
         check("silindi", await db.delete_room(100) is True)
         check("tekrar silinmez", await db.delete_room(100) is False)
         check("gercekten yok", await db.room_by_channel(100) is None)
+
+        store = ProposalStore(db)
+        proposal = await store.create(1, 10, "Test proposal", "Body text", "code", "2099-01-01T00:00:00+00:00")
+        check("proposal created", proposal.id > 0 and proposal.status == PROPOSAL_OPEN)
+        check("proposal kind stored", proposal.kind == "code")
+        fetched = await store.get(proposal.id)
+        check("proposal fetched", fetched is not None and fetched.title == "Test proposal")
+        yes, no, changed = await store.record_vote(proposal.id, 20, VOTE_YES)
+        check("vote recorded", yes == 1 and no == 0 and changed is True)
+        yes, no, changed = await store.record_vote(proposal.id, 21, VOTE_NO)
+        check("second vote recorded", yes == 1 and no == 1 and changed is True)
+        yes, no, changed = await store.record_vote(proposal.id, 20, VOTE_NO)
+        check("vote changed", yes == 0 and no == 2 and changed is True)
+        _, _, changed = await store.record_vote(proposal.id, 21, VOTE_NO)
+        check("same vote ignored", changed is False)
+        listed = await store.list_by_guild(1, PROPOSAL_OPEN)
+        check("proposal listed", len(listed) == 1 and listed[0].id == proposal.id)
+        await store.set_status(proposal.id, PROPOSAL_PASSED)
+        passed_list = await store.list_status(PROPOSAL_PASSED)
+        check("status filter works", len(passed_list) == 1)
+        await store.finalize(proposal.id, PROPOSAL_FAILED, {"reason": "test"})
+        finalized = await store.get(proposal.id)
+        check("finalize sets result", finalized is not None and finalized.status == PROPOSAL_FAILED and finalized.result == {"reason": "test"})
+        expired = await store.expired_open("2099-01-01T00:00:00+00:00")
+        check("expired_open empty when none", len(expired) == 0)
 
         await db.close()
 

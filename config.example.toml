@@ -10,3 +10,21 @@ guild_id = 0
 category_id = 0
 category_name = "Rooms"
 default_user_limit = 5
+
+[proposals]
+threshold = 0.667
+deadline_hours = 72
+channel_id = 0
+eligible_min = 1
+
+[ai]
+enabled = false
+api_key = ""
+base_url = "https://llm.chutes.ai/v1"
+code_model = "deepseek-ai/DeepSeek-V4-Pro-0813"
+classify_model = "deepseek-ai/DeepSeek-V4.1-Flash-1017"
+poll_interval = 60
+worktree_root = "../sikkobot-worktrees"
+repo_remote = "origin"
+unstable_branch = "unstable"
+allow_actions = ["ban", "kick", "timeout", "announce"]
