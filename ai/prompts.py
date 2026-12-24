@@ -5,16 +5,18 @@ Read the proposal title and body and decide whether it requests a code change
 to the bot itself, or a direct one-shot action against the guild via the bot's
 Discord permissions.
 
-Return STRICT JSON with this schema:
-{"kind": "code" | "action", "confidence": 0.0-1.0, "action": null | {"type": "ban" | "kick" | "timeout" | "announce", "target": null | <user id as string>, "reason": <short string>, "duration_seconds": null | <int>}, "rationale": <one sentence>}
+Return STRICT JSON and nothing else. Schema:
+{"kind": "code" | "action", "confidence": 0.0-1.0, "action": null | {"type": "ban" | "kick" | "timeout" | "announce" | "create_voice_channel", "target": <string user id or null>, "name": <string channel name or null>, "user_limit": <int or null>, "reason": <short string>, "duration_seconds": <int or null>}, "rationale": <one sentence>}
 
 Rules:
 - "action" is null when kind is "code".
-- "target" is a stringified Discord user id when the action targets a member.
+- Emit the JSON object as the entire final answer. Do not stop during reasoning.
+- "target" is a stringified Discord user id for member-targeted actions only.
+- "name" and "user_limit" are used only by create_voice_channel.
 - Only propose action types from the allowlist provided in the user message.
-- If the proposal is ambiguous, set kind to "code" and confidence below 0.5.
-- Never invent user ids. If the body references a member by name without an id,
-  set target to null and explain in rationale.
+- If no allowlisted action matches the request, choose kind "code" with
+  confidence below 0.5 and explain in rationale.
+- Never invent user ids.
 """
 
 CODEGEN_SYSTEM = """You are the autonomous maintainer of an anarchist Discord bot written in Python 3.12+.

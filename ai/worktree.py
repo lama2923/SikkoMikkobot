@@ -88,14 +88,15 @@ class WorktreeManager:
 
     async def cleanup(self, worktree: Worktree) -> None:
         try:
-            await asyncio.create_subprocess_exec(
+            process = await asyncio.create_subprocess_exec(
                 "git",
                 "worktree",
                 "remove",
                 "--force",
                 str(worktree.path),
                 cwd=Path.cwd(),
-            ).communicate()
+            )
+            await process.communicate()
         except Exception:
             pass
         if worktree.path.exists():

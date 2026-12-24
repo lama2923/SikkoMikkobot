@@ -52,6 +52,7 @@ class SikkoBot(commands.Bot):
         self.ai_daemon = AiDaemon(
             bot=self,
             config=self.config.ai,
+            proposals_config=self.config.proposals,
             store=self.proposal_store,
             announce_channel_id=announce_channel,
             venv_python=venv_python,

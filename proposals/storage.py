@@ -111,6 +111,13 @@ class ProposalStore:
         )
         return self._to_proposal(row) if row else None
 
+    async def vote_of(self, proposal_id: int, voter_id: int) -> str | None:
+        row = await self._db.fetch_one(
+            "SELECT choice FROM votes WHERE proposal_id=? AND voter_id=?",
+            (proposal_id, voter_id),
+        )
+        return row["choice"] if row else None
+
     async def list_by_guild(self, guild_id: int, status: str | None = None) -> list[Proposal]:
         if status is None:
             rows = await self._db.fetch_all(
@@ -194,6 +201,14 @@ class ProposalStore:
         await self._db.execute(
             "UPDATE proposals SET status=?, result=? WHERE id=?",
             (status, json.dumps(result, ensure_ascii=False) if result else None, proposal_id),
+        )
+
+    async def revive(
+        self, proposal_id: int, deadline_at: str, status: str = PROPOSAL_OPEN
+    ) -> None:
+        await self._db.execute(
+            "UPDATE proposals SET status=?, finalized_at=NULL, result=NULL, deadline_at=? WHERE id=?",
+            (status, deadline_at, proposal_id),
         )
 
     async def expired_open(self, now_iso: str) -> list[Proposal]:

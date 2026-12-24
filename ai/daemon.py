@@ -13,7 +13,8 @@ from ai.chutes import ChutesClient, ChutesError
 from ai.github import GitHubClient
 from ai.prompts import CLASSIFY_SYSTEM, CODEGEN_SYSTEM, REVIEW_SYSTEM
 from ai.worktree import WorktreeManager
-from config import AiConfig
+from config import AiConfig, ProposalsConfig
+from proposals import render
 from proposals.storage import (
     KIND_ACTION,
     KIND_CODE,
@@ -35,6 +36,8 @@ class ActionDescriptor:
     target: str | None
     reason: str
     duration_seconds: int | None
+    name: str | None = None
+    user_limit: int | None = None
 
 
 class AiDaemon:
@@ -42,12 +45,14 @@ class AiDaemon:
         self,
         bot: discord.Client,
         config: AiConfig,
+        proposals_config: ProposalsConfig,
         store: ProposalStore,
         announce_channel_id: int,
         venv_python: str,
     ):
         self._bot = bot
         self._config = config
+        self._proposals_config = proposals_config
         self._store = store
         self._announce_channel_id = announce_channel_id
         self._venv_python = venv_python
@@ -90,6 +95,7 @@ class AiDaemon:
 
     async def _process(self, proposal: Proposal) -> None:
         await self._store.set_status(proposal.id, PROPOSAL_PROCESSING)
+        await self._refresh_card(proposal.id)
         await self._announce_proposal_transition(proposal, PROPOSAL_PROCESSING)
         try:
             classification = await self._classify(proposal)
@@ -98,6 +104,7 @@ class AiDaemon:
             await self._store.set_status(
                 proposal.id, PROPOSAL_ERRORED, {"stage": "classify", "error": str(exc)}
             )
+            await self._refresh_card(proposal.id)
             await self._announce_error(proposal, str(exc))
             return
 
@@ -126,7 +133,7 @@ class AiDaemon:
             user,
             model=self._config.classify_model,
             temperature=0.0,
-            max_tokens=1024,
+            max_tokens=4096,
         )
 
     async def _execute_action(self, proposal: Proposal, classification: dict[str, Any]) -> None:
@@ -137,6 +144,7 @@ class AiDaemon:
                 proposal.id, PROPOSAL_ERRORED,
                 {"stage": "action", "error": f"action type '{action_type}' not allowlisted"},
             )
+            await self._refresh_card(proposal.id)
             await self._announce_error(proposal, f"action type '{action_type}' not allowlisted")
             return
         descriptor = ActionDescriptor(
@@ -144,21 +152,26 @@ class AiDaemon:
             target=action_raw.get("target"),
             reason=str(action_raw.get("reason", proposal.title))[:512],
             duration_seconds=action_raw.get("duration_seconds"),
+            name=action_raw.get("name"),
+            user_limit=action_raw.get("user_limit"),
         )
         guild = self._bot.get_guild(proposal.guild_id)
         if guild is None:
             await self._store.set_status(proposal.id, PROPOSAL_ERRORED, {"stage": "action", "error": "guild missing"})
+            await self._refresh_card(proposal.id)
             return
         try:
             await self._apply_action(guild, descriptor)
         except (discord.Forbidden, discord.HTTPException) as exc:
             await self._store.set_status(proposal.id, PROPOSAL_ERRORED, {"stage": "action", "error": str(exc)})
+            await self._refresh_card(proposal.id)
             await self._announce_error(proposal, str(exc))
             return
         await self._store.set_status(
             proposal.id, PROPOSAL_EXECUTED,
             {"action": descriptor.action_type, "target": descriptor.target, "reason": descriptor.reason},
         )
+        await self._refresh_card(proposal.id)
         await self._announce_proposal_transition(proposal, PROPOSAL_EXECUTED)
 
     async def _apply_action(self, guild: discord.Guild, descriptor: ActionDescriptor) -> None:
@@ -166,6 +179,9 @@ class AiDaemon:
             channel = guild.get_channel(self._announce_channel_id)
             if isinstance(channel, discord.TextChannel):
                 await channel.send(content=descriptor.reason)
+            return
+        if descriptor.action_type == "create_voice_channel":
+            await self._create_voice_channel(guild, descriptor)
             return
         if descriptor.target is None:
             raise discord.HTTPException("missing target")
@@ -181,18 +197,35 @@ class AiDaemon:
             until = discord.utils.utcnow() + _seconds_to_timedelta(duration)
             await member.timeout(until, reason=descriptor.reason)
 
+    async def _create_voice_channel(self, guild: discord.Guild, descriptor: ActionDescriptor) -> None:
+        name = (descriptor.name or descriptor.reason or "assembly-room").strip()[:100]
+        category = None
+        config = getattr(self._bot, "config", None)
+        rooms_cfg = getattr(config, "rooms", None)
+        if rooms_cfg is not None and rooms_cfg.category_id:
+            category = guild.get_channel(rooms_cfg.category_id)
+        kwargs: dict[str, Any] = {}
+        if category is not None:
+            kwargs["category"] = category
+        if descriptor.user_limit:
+            kwargs["user_limit"] = max(1, min(99, int(descriptor.user_limit)))
+        channel = await guild.create_voice_channel(name, reason=descriptor.reason, **kwargs)
+        log.info("assembly-created voice channel %s (%s)", channel.name, channel.id)
+
     async def _generate_code(self, proposal: Proposal) -> None:
         if not self._chutes.available:
             await self._store.set_status(
                 proposal.id, PROPOSAL_ERRORED,
                 {"stage": "codegen", "error": "chutes unavailable"},
             )
+            await self._refresh_card(proposal.id)
             await self._announce_error(proposal, "chutes unavailable, codegen skipped")
             return
         try:
             worktree = await self._worktree.prepare(proposal.id)
         except RuntimeError as exc:
             await self._store.set_status(proposal.id, PROPOSAL_ERRORED, {"stage": "worktree", "error": str(exc)})
+            await self._refresh_card(proposal.id)
             await self._announce_error(proposal, str(exc))
             return
         try:
@@ -210,6 +243,7 @@ class AiDaemon:
                     proposal.id, PROPOSAL_ERRORED,
                     {"stage": "tests", "error": "smoke tests failed in worktree"},
                 )
+                await self._refresh_card(proposal.id)
                 await self._announce_error(proposal, "tests failed in worktree")
                 return
             review = await self._review(plan)
@@ -218,6 +252,7 @@ class AiDaemon:
                     proposal.id, PROPOSAL_ERRORED,
                     {"stage": "review", "error": "; ".join(review.get("issues", []))},
                 )
+                await self._refresh_card(proposal.id)
                 await self._announce_error(proposal, "review rejected the diff")
                 return
             branch = await self._worktree.commit_and_push(
@@ -235,12 +270,40 @@ class AiDaemon:
                 proposal.id, PROPOSAL_MERGED,
                 {"branch": branch, "pr_url": pr.url, "pr_number": pr.number},
             )
+            await self._refresh_card(proposal.id)
             await self._announce_pr(proposal, pr)
         except (RuntimeError, ChutesError) as exc:
             await self._store.set_status(proposal.id, PROPOSAL_ERRORED, {"error": str(exc)})
+            await self._refresh_card(proposal.id)
             await self._announce_error(proposal, str(exc))
         finally:
             await self._worktree.cleanup(worktree)
+
+    async def _refresh_card(self, proposal_id: int) -> None:
+        proposal = await self._store.get(proposal_id)
+        if proposal is None or proposal.message_id is None or proposal.channel_id is None:
+            return
+        guild = self._bot.get_guild(proposal.guild_id)
+        if guild is None:
+            return
+        channel = guild.get_channel(proposal.channel_id)
+        if not isinstance(channel, discord.TextChannel):
+            return
+        try:
+            message = await channel.fetch_message(proposal.message_id)
+        except (discord.NotFound, discord.Forbidden):
+            return
+        embed = render.build_card(
+            self._bot.i18n,
+            self._bot.i18n.default,
+            self._proposals_config,
+            guild,
+            proposal,
+        )
+        try:
+            await message.edit(embed=embed)
+        except discord.HTTPException as exc:
+            log.warning("card refresh failed for #%s: %s", proposal_id, exc)
 
     async def _review(self, plan: dict[str, Any]) -> dict[str, Any]:
         if not self._chutes.available:

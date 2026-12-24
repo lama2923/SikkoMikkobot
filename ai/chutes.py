@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from typing import Any
 
 import aiohttp
@@ -10,6 +11,8 @@ import aiohttp
 log = logging.getLogger(__name__)
 
 DEFAULT_TIMEOUT = aiohttp.ClientTimeout(total=180)
+
+_JSON_BLOCK = re.compile(r"\{.*\}", re.DOTALL)
 
 
 class ChutesError(RuntimeError):
@@ -34,23 +37,19 @@ class ChutesClient:
         model: str | None = None,
         temperature: float = 0.2,
         max_tokens: int = 4096,
-        response_format_json: bool = False,
     ) -> str:
         if not self._api_key:
             raise ChutesError("CHUTES_API_KEY is not configured")
         target_model = model or self._default_model
-        messages = [
-            {"role": "system", "content": system},
-            {"role": "user", "content": user},
-        ]
-        payload: dict[str, Any] = {
+        payload = {
             "model": target_model,
-            "messages": messages,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
             "temperature": temperature,
             "max_tokens": max_tokens,
         }
-        if response_format_json:
-            payload["response_format"] = {"type": "json_object"}
         headers = {
             "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",
@@ -63,9 +62,12 @@ class ChutesClient:
                     if response.status >= 400:
                         raise ChutesError(f"chutes {response.status}: {text[:400]}")
                     data = json.loads(text)
-                    return data["choices"][0]["message"]["content"]
         except (asyncio.TimeoutError, aiohttp.ClientError) as exc:
             raise ChutesError(f"chutes transport failure: {exc}") from exc
+        message = data["choices"][0]["message"]
+        content = message.get("content") or ""
+        reasoning = message.get("reasoning_content") or ""
+        return content if content.strip() else reasoning
 
     async def complete_json(
         self,
@@ -74,7 +76,7 @@ class ChutesClient:
         *,
         model: str | None = None,
         temperature: float = 0.0,
-        max_tokens: int = 2048,
+        max_tokens: int = 4096,
     ) -> dict[str, Any]:
         raw = await self.complete(
             system,
@@ -82,9 +84,30 @@ class ChutesClient:
             model=model,
             temperature=temperature,
             max_tokens=max_tokens,
-            response_format_json=True,
         )
+        parsed = self._extract_json(raw)
+        if parsed is None:
+            raise ChutesError(f"chutes returned unparsable output: {raw[:400]}")
+        return parsed
+
+    @staticmethod
+    def _extract_json(raw: str) -> dict[str, Any] | None:
+        raw = raw.strip()
+        if raw.startswith("```"):
+            raw = re.sub(r"^```(?:json)?\s*", "", raw)
+            raw = re.sub(r"\s*```$", "", raw)
         try:
-            return json.loads(raw)
-        except json.JSONDecodeError as exc:
-            raise ChutesError(f"chutes returned non-json: {raw[:400]}") from exc
+            candidate = json.loads(raw)
+            if isinstance(candidate, dict):
+                return candidate
+        except json.JSONDecodeError:
+            pass
+        match = _JSON_BLOCK.search(raw)
+        if match:
+            try:
+                candidate = json.loads(match.group(0))
+                if isinstance(candidate, dict):
+                    return candidate
+            except json.JSONDecodeError:
+                return None
+        return None

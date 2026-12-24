@@ -19,7 +19,7 @@ class RoomsConfig:
 @dataclass(frozen=True, slots=True)
 class ProposalsConfig:
     threshold: float
-    deadline_hours: int
+    deadline_days: int
     channel_id: int
     eligible_min: int
 
@@ -83,7 +83,7 @@ def load_config(root: Path = ROOT) -> AppConfig:
 
     proposals = ProposalsConfig(
         threshold=_clamp_float(float(proposals_raw.get("threshold", 0.667)), 0.01, 1.0),
-        deadline_hours=_clamp(int(proposals_raw.get("deadline_hours", 72)), 1, 720),
+        deadline_days=_clamp(int(proposals_raw.get("deadline_days", 3)), 1, 60),
         channel_id=int(proposals_raw.get("channel_id", 0)),
         eligible_min=_clamp(int(proposals_raw.get("eligible_min", 1)), 1, 100000),
     )

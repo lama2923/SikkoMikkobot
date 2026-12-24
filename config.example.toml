@@ -27,4 +27,4 @@ poll_interval = 60
 worktree_root = "../sikkobot-worktrees"
 repo_remote = "origin"
 unstable_branch = "unstable"
-allow_actions = ["ban", "kick", "timeout", "announce"]
+allow_actions = ["ban", "kick", "timeout", "announce", "create_voice_channel"]
