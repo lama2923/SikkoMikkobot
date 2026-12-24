@@ -40,6 +40,23 @@ class ActionDescriptor:
     user_limit: int | None = None
 
 
+_HEAVY_MARKERS = (
+    "database", "migration", "refactor", "rewrite", "permission",
+    "cog", "system", "economy", "security", "encrypt", "intent",
+    "scheduler", "daemon", "worker", "cache", "rate limit", "ratelimit",
+    "storage", "schema", "oauth", "webhook",
+    "çekirdek", "veritabanı", "güvenlik", "sistem", "yetki", "zamanla",
+)
+
+
+def estimate_complexity(proposal: Proposal) -> str:
+    combined = f"{proposal.title} {proposal.body}".lower()
+    marker_hits = sum(1 for marker in _HEAVY_MARKERS if marker in combined)
+    body_chars = len(proposal.body)
+    length_score = 2 if body_chars > 600 else 1 if body_chars > 250 else 0
+    return "heavy" if marker_hits * 2 + length_score >= 3 else "light"
+
+
 class AiDaemon:
     def __init__(
         self,
@@ -56,7 +73,7 @@ class AiDaemon:
         self._store = store
         self._announce_channel_id = announce_channel_id
         self._venv_python = venv_python
-        self._chutes = ChutesClient(config.api_key, config.base_url, config.code_model)
+        self._chutes = ChutesClient(config.api_key, config.base_url, config.routing.heavy_code)
         self._worktree = WorktreeManager(config.worktree_root, config.repo_remote, config.unstable_branch)
         self._github = GitHubClient(repo_path=str(Path(__file__).resolve().parent.parent))
         self._task: asyncio.Task | None = None
@@ -131,7 +148,7 @@ class AiDaemon:
         return await self._chutes.complete_json(
             CLASSIFY_SYSTEM,
             user,
-            model=self._config.classify_model,
+            model=self._config.routing.light_classify,
             temperature=0.0,
             max_tokens=4096,
         )
@@ -221,6 +238,18 @@ class AiDaemon:
             await self._refresh_card(proposal.id)
             await self._announce_error(proposal, "chutes unavailable, codegen skipped")
             return
+        complexity = estimate_complexity(proposal)
+        code_model = (
+            self._config.routing.heavy_code
+            if complexity == "heavy"
+            else self._config.routing.light_action
+        )
+        review_model = (
+            self._config.routing.heavy_review
+            if complexity == "heavy"
+            else self._config.routing.light_classify
+        )
+        log.info("proposal #%s routed as %s (code=%s, review=%s)", proposal.id, complexity, code_model, review_model)
         try:
             worktree = await self._worktree.prepare(proposal.id)
         except RuntimeError as exc:
@@ -232,7 +261,7 @@ class AiDaemon:
             plan = await self._chutes.complete_json(
                 CODEGEN_SYSTEM,
                 _codegen_user_prompt(proposal),
-                model=self._config.code_model,
+                model=code_model,
                 temperature=0.2,
                 max_tokens=8192,
             )
@@ -246,7 +275,7 @@ class AiDaemon:
                 await self._refresh_card(proposal.id)
                 await self._announce_error(proposal, "tests failed in worktree")
                 return
-            review = await self._review(plan)
+            review = await self._review(plan, review_model)
             if not review.get("approved", False):
                 await self._store.set_status(
                     proposal.id, PROPOSAL_ERRORED,
@@ -305,15 +334,15 @@ class AiDaemon:
         except discord.HTTPException as exc:
             log.warning("card refresh failed for #%s: %s", proposal_id, exc)
 
-    async def _review(self, plan: dict[str, Any]) -> dict[str, Any]:
+    async def _review(self, plan: dict[str, Any], review_model: str) -> dict[str, Any]:
         if not self._chutes.available:
             return {"approved": True, "issues": [], "verdict": "reviewer offline, auto-approve"}
         return await self._chutes.complete_json(
             REVIEW_SYSTEM,
             json.dumps(plan, ensure_ascii=False)[:6000],
-            model=self._config.classify_model,
+            model=review_model,
             temperature=0.0,
-            max_tokens=1024,
+            max_tokens=2048,
         )
 
     async def _announce_proposal_transition(self, proposal: Proposal, status: str) -> None:

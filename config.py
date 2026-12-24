@@ -25,12 +25,38 @@ class ProposalsConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class ModelRouting:
+    heavy_code: str
+    heavy_review: str
+    light_classify: str
+    light_action: str
+
+
+_DEFAULT_ROUTING = ModelRouting(
+    heavy_code="zai-org/GLM-5.3",
+    heavy_review="zai-org/GLM-5.2-Fast",
+    light_classify="deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    light_action="Qwen/Qwen3.8-27B-TEE",
+)
+
+
+def _resolve_routing(raw: dict) -> ModelRouting:
+    if not isinstance(raw, dict):
+        return _DEFAULT_ROUTING
+    return ModelRouting(
+        heavy_code=str(raw.get("heavy_code", _DEFAULT_ROUTING.heavy_code)),
+        heavy_review=str(raw.get("heavy_review", _DEFAULT_ROUTING.heavy_review)),
+        light_classify=str(raw.get("light_classify", _DEFAULT_ROUTING.light_classify)),
+        light_action=str(raw.get("light_action", _DEFAULT_ROUTING.light_action)),
+    )
+
+
+@dataclass(frozen=True, slots=True)
 class AiConfig:
     enabled: bool
     api_key: str
     base_url: str
-    code_model: str
-    classify_model: str
+    routing: ModelRouting
     poll_interval: int
     worktree_root: Path
     repo_remote: str
@@ -93,8 +119,7 @@ def load_config(root: Path = ROOT) -> AppConfig:
         enabled=bool(ai_raw.get("enabled", False)),
         api_key=ai_key,
         base_url=str(ai_raw.get("base_url", "https://llm.chutes.ai/v1")),
-        code_model=str(ai_raw.get("code_model", "deepseek-ai/DeepSeek-V4-Pro-0813")),
-        classify_model=str(ai_raw.get("classify_model", "deepseek-ai/DeepSeek-V4.1-Flash-1017")),
+        routing=_resolve_routing(ai_raw.get("routing")),
         poll_interval=_clamp(int(ai_raw.get("poll_interval", 60)), 5, 3600),
         worktree_root=(root / str(ai_raw.get("worktree_root", "../sikkobot-worktrees"))).resolve(),
         repo_remote=str(ai_raw.get("repo_remote", "origin")),

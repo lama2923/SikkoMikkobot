@@ -21,8 +21,13 @@ eligible_min = 1
 enabled = false
 api_key = ""
 base_url = "https://llm.chutes.ai/v1"
-code_model = "deepseek-ai/DeepSeek-V4-Pro-0813"
-classify_model = "deepseek-ai/DeepSeek-V4.1-Flash-1017"
+
+[ai.routing]
+heavy_code = "zai-org/GLM-5.3"
+heavy_review = "zai-org/GLM-5.2-Fast"
+light_classify = "deepseek-ai/DeepSeek-V4.1-Flash-1017"
+light_action = "Qwen/Qwen3.8-27B-TEE"
+
 poll_interval = 60
 worktree_root = "../sikkobot-worktrees"
 repo_remote = "origin"
